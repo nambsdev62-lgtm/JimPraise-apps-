@@ -77,7 +77,7 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
                 }
                 Triple(f, "media/${kind.dir}/$id.$ext", cv)
             }
-            if (src.length() > MAX_BYTES) { src.delete(); error("Fichier trop gros (${fmtSize(src.length())}). Limite GitHub : ~95 Mo. Compressez la vidéo/l'audio.") }
+            if (src.length() > MAX_BYTES) { error("Fichier trop gros (${fmtSize(src.length())}). Limite GitHub : ~95 Mo. Compressez la vidéo/l'audio.") }
             status = "Envoi du fichier…"
             g.put(path, src, "Ajout ${kind.dir} : $title") { progress = it }
             var coverPath = ""

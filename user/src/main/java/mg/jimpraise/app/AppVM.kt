@@ -142,7 +142,7 @@ fun downloadFile(ctx: Context, title: String, path: String) {
     val req = DownloadManager.Request(Uri.parse(Config.url(path)))
         .setTitle(title).setDescription("JIM Praise")
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDirectory(Environment.DIRECTORY_DOWNLOADS, "JimPraise/$name")
+        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "JimPraise/$name")
     (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
 }
 
