@@ -57,7 +57,7 @@ private class GhBody(
     }
 }
 
-class GitHub(private val token: String, private val cache: File) {
+class GitHub(val token: String, private val cache: File) {
     private val base = "https://api.github.com/repos/${Config.OWNER}/${Config.REPO}"
     private fun req(url: String) = Request.Builder().url(url)
         .header("Authorization", "Bearer $token").header("Accept", "application/vnd.github+json")

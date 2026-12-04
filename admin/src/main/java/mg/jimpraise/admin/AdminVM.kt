@@ -15,7 +15,8 @@ import kotlinx.coroutines.withContext
 import mg.jimpraise.core.*
 import java.io.File
 
-const val MAX_BYTES = 95L * 1024 * 1024
+const val MAX_BYTES = 1900L * 1024 * 1024
+const val REPO_MAX = 20L * 1024 * 1024
 
 class AdminVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Context = app.applicationContext
@@ -77,9 +78,9 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
                 }
                 Triple(f, "media/${kind.dir}/$id.$ext", cv)
             }
-            if (src.length() > MAX_BYTES) { error("Fichier trop gros (${fmtSize(src.length())}). Limite GitHub : ~95 Mo. Compressez la vidéo/l'audio.") }
+            if (src.length() > MAX_BYTES) { error("Fichier trop gros (${fmtSize(src.length())}). Limite : ~1,9 Go.") }
             status = "Envoi du fichier…"
-            g.put(path, src, "Ajout ${kind.dir} : $title") { progress = it }
+            val finalPath = if (src.length() > REPO_MAX) g.uploadAsset(src, path.substringAfterLast('/')) { progress = it } else { g.put(path, src, "Ajout ${kind.dir} : $title") { progress = it }; path }
             var coverPath = ""
             if (coverFile != null) {
                 status = "Envoi de l'image…"; progress = -1f
@@ -87,7 +88,7 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
             }
             status = "Mise à jour du catalogue…"
             val newAlbum = if (album.startsWith("new:")) Album(newId(), album.removePrefix("new:").trim(), if (kind == Kind.AUDIO) "audio" else "clip") else null
-            val m = Media(id, title.trim(), path, newAlbum?.id ?: album, artist.trim(), coverPath, System.currentTimeMillis(), src.length())
+            val m = Media(id, title.trim(), finalPath, newAlbum?.id ?: album, artist.trim(), coverPath, System.currentTimeMillis(), src.length())
             catalog = g.mutate("Catalogue : +$title") { c ->
                 var n = c.copy(albums = c.albums + listOfNotNull(newAlbum))
                 n = n.withItems(kind, n.items(kind) + m)
@@ -122,7 +123,7 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
         val old = catalog.items(kind).firstOrNull { it.id == id } ?: return@task
         status = "Suppression…"
         catalog = g.mutate("Suppression : ${old.title}") { c -> c.withItems(kind, c.items(kind).filter { it.id != id }).copy(featured = c.featured - id) }
-        runCatching { g.delete(old.file) }
+        runCatching { if (old.file.startsWith("http")) g.deleteAsset(old.file) else g.delete(old.file) }
         if (old.cover.isNotBlank()) runCatching { g.delete(old.cover) }
     }
 
@@ -159,7 +160,7 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
     fun deletePhoto(id: String) = task {
         val g = gh; val old = catalog.photos.firstOrNull { it.id == id } ?: return@task
         catalog = g.mutate("Suppression photo") { c -> c.copy(photos = c.photos.filter { it.id != id }) }
-        runCatching { g.delete(old.file) }
+        runCatching { if (old.file.startsWith("http")) g.deleteAsset(old.file) else g.delete(old.file) }
     }
 
     fun addAlbum(title: String, type: String, onDone: () -> Unit) = task(onDone) {
