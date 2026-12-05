@@ -22,6 +22,7 @@ import java.io.OutputStream
 
 class GhError(val code: Int, msg: String) : Exception(
     when (code) {
+        400 -> "Envoi interrompu (400) : connexion trop lente ou fichier trop lourd. Essayez en Wi-Fi ou compressez la vidéo (480p)."
         401 -> "Token invalide ou expiré (401)"
         403 -> "Accès refusé / limite atteinte (403)"
         404 -> "Dépôt introuvable ou token sans accès (404)"
