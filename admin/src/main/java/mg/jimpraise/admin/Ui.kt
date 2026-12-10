@@ -73,6 +73,7 @@ fun Dashboard(vm: AdminVM) {
     var tab by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showLive by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<Album?>(null) }
     var newAlbum by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -90,6 +91,7 @@ fun Dashboard(vm: AdminVM) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Logo(26.sp); Text("Admin • ${c.audios.size} audios • ${c.clips.size} clips • ${c.temoignages.size} témoignages • ${c.paroles.size} paroles • ${c.photos.size} photos", fontSize = 11.sp, color = Color(0xFF8FA0CF)) }
+                    IconButton({ showLive = true }) { Icon(Icons.Default.Sensors, null, tint = if (c.live.active) Color(0xFFFF5252) else Color.White) }
                     IconButton({ vm.refresh() }) { Icon(Icons.Default.Refresh, null) }
                     IconButton({ showSettings = true }) { Icon(Icons.Default.Settings, null) }
                 }
@@ -127,7 +129,7 @@ fun Dashboard(vm: AdminVM) {
                                     if (m.id in c.featured) { Icon(Icons.Default.Star, null, tint = Gold, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)) }
                                     Text(m.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(listOf(if (kind == Kind.TEMOIGNAGE) "" else c.albumTitle(m.album, "Album hafa"), fmtSize(m.size), fmtDate(m.date)).filter { it.isNotBlank() }.joinToString(" • "), fontSize = 12.sp, color = Color(0xFF8FA0CF))
+                                Text(listOf(if (kind == Kind.TEMOIGNAGE) "" else c.albumTitle(m.album, "Album hafa"), (if (kind == Kind.TEMOIGNAGE) (if (m.mtype == "text") "Texte" else if (m.mtype == "audio") "Audio" else "Vidéo") else ""), fmtSize(m.size), fmtDate(m.date)).filter { it.isNotBlank() }.joinToString(" • "), fontSize = 12.sp, color = Color(0xFF8FA0CF))
                             }
                             IconButton({ editing = Editing(kind, m.id) }) { Icon(Icons.Default.Edit, null, tint = Gold) }
                             IconButton({ confirm = { vm.deleteMedia(kind, m.id) } }) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF8A80)) }
@@ -141,7 +143,7 @@ fun Dashboard(vm: AdminVM) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(p.content.lines().firstOrNull() ?: "", fontSize = 12.sp, color = Color(0xFF8FA0CF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(c.albumTitle(p.album, ""), p.author).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { p.content.lines().firstOrNull() ?: "" }, fontSize = 12.sp, color = Color(0xFF8FA0CF), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton({ editing = Editing(Kind.PAROLE, p.id) }) { Icon(Icons.Default.Edit, null, tint = Gold) }
                             IconButton({ confirm = { vm.deleteParole(p.id) } }) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF8A80)) }
@@ -164,11 +166,11 @@ fun Dashboard(vm: AdminVM) {
                 null -> {
                     if (c.albums.isEmpty()) item { Empty() }
                     items(c.albums, key = { it.id }) { a ->
-                        val n = if (a.type == "audio") c.audios.count { it.album == a.id } else c.clips.count { it.album == a.id }
+                        val n = when (a.type) { "audio" -> c.audios.count { it.album == a.id }; "clip" -> c.clips.count { it.album == a.id }; else -> c.paroles.count { it.album == a.id } }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (a.type == "audio") Icons.Default.Headphones else Icons.Default.Movie, null, tint = Gold)
+                            Icon(when (a.type) { "audio" -> Icons.Default.Headphones; "clip" -> Icons.Default.Movie; else -> Icons.Default.MenuBook }, null, tint = Gold)
                             Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) { Text(a.title, fontWeight = FontWeight.SemiBold); Text("${if (a.type == "audio") "Audio" else "Clip"} • $n élément(s)", fontSize = 12.sp, color = Color(0xFF8FA0CF)) }
+                            Column(Modifier.weight(1f)) { Text(a.title, fontWeight = FontWeight.SemiBold); Text("${when (a.type) { "audio" -> "Audio"; "clip" -> "Clip"; else -> "Paroles" }} • $n élément(s)", fontSize = 12.sp, color = Color(0xFF8FA0CF)) }
                             IconButton({ albumDialog = a }) { Icon(Icons.Default.Edit, null, tint = Gold) }
                             IconButton({ confirm = { vm.deleteAlbum(a.id) } }) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF8A80)) }
                         }
@@ -207,11 +209,33 @@ fun Dashboard(vm: AdminVM) {
                         RadioButton(type == "audio", { type = "audio" }); Text("Audio")
                         Spacer(Modifier.width(12.dp))
                         RadioButton(type == "clip", { type = "clip" }); Text("Clip")
+                        Spacer(Modifier.width(12.dp))
+                        RadioButton(type == "parole", { type = "parole" }); Text("Paroles")
                     }
                 }
             },
             confirmButton = { TextButton({ vm.addAlbum(n, type) { }; newAlbum = false }, enabled = n.isNotBlank()) { Text("Créer", color = Gold) } },
             dismissButton = { TextButton({ newAlbum = false }) { Text("Annuler") } }
+        )
+    }
+    if (showLive) {
+        var lt by remember { mutableStateOf(c.live.title) }
+        var lu by remember { mutableStateOf(c.live.url) }
+        var la by remember { mutableStateOf(c.live.active) }
+        AlertDialog(
+            onDismissRequest = { showLive = false }, title = { Text("Live (Facebook / YouTube / TikTok)") },
+            text = {
+                Column {
+                    OutlinedTextField(lt, { lt = it }, singleLine = true, label = { Text("Titre du direct") }, colors = fieldColors)
+                    OutlinedTextField(lu, { lu = it }, singleLine = true, label = { Text("Lien du live (https://...)") }, colors = fieldColors, modifier = Modifier.padding(top = 8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                        Switch(la, { la = it }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFFFF5252)))
+                        Spacer(Modifier.width(10.dp)); Text("Direct en cours (affiche la bannière LIVE)")
+                    }
+                }
+            },
+            confirmButton = { TextButton({ vm.saveLive(Live(lt.trim(), lu.trim(), la && lu.isNotBlank())) { }; showLive = false }) { Text("Enregistrer", color = Gold) } },
+            dismissButton = { TextButton({ showLive = false }) { Text("Annuler") } }
         )
     }
     if (showSettings) {
@@ -246,7 +270,10 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
     val phOld = remember(editId) { if (kind == Kind.PHOTO) c.photos.firstOrNull { it.id == editId } else null }
     var title by remember { mutableStateOf(mOld?.title ?: pOld?.title ?: phOld?.title ?: "") }
     var artist by remember { mutableStateOf(mOld?.artist ?: "") }
-    var content by remember { mutableStateOf(pOld?.content ?: "") }
+    var content by remember { mutableStateOf(pOld?.content ?: mOld?.text ?: "") }
+    var author by remember { mutableStateOf(pOld?.author ?: "") }
+    var info by remember { mutableStateOf(pOld?.info ?: "") }
+    var tType by remember { mutableStateOf(mOld?.let { if (it.mtype.isBlank()) "video" else it.mtype } ?: "video") }
     var albumSel by remember { mutableStateOf(mOld?.album ?: pOld?.album ?: "") }
     var newAlbum by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<Uri?>(null) }
@@ -262,15 +289,20 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { l -> if (l.isNotEmpty()) photos = l }
 
     val isMedia = kind == Kind.AUDIO || kind == Kind.CLIP || kind == Kind.TEMOIGNAGE
-    val hasAlbum = kind == Kind.AUDIO || kind == Kind.CLIP
-    val albums = c.albums.filter { it.type == (if (kind == Kind.AUDIO) "audio" else "clip") }
+    val tText = kind == Kind.TEMOIGNAGE && tType == "text"
+    val wantsAudio = kind == Kind.AUDIO || (kind == Kind.TEMOIGNAGE && tType == "audio")
+    val hasAlbum = kind == Kind.AUDIO || kind == Kind.CLIP || kind == Kind.PAROLE
+    val albumTypeKey = when (kind) { Kind.CLIP -> "clip"; Kind.PAROLE -> "parole"; else -> "audio" }
+    val albums = c.albums.filter { it.type == albumTypeKey }
     val albumLabel = when { albumSel == "__new" -> "+ Nouvel album"; albumSel.isBlank() -> "Album hafa (aucun)"; else -> c.albumTitle(albumSel, "Album hafa") }
     val albumValue = if (albumSel == "__new") "new:${newAlbum.trim()}" else albumSel
     val label = when (kind) { Kind.AUDIO -> "audio"; Kind.CLIP -> "clip"; Kind.TEMOIGNAGE -> "témoignage"; Kind.PAROLE -> "paroles"; else -> "photo" }
+    val albumOk = albumSel != "__new" || newAlbum.isNotBlank()
     val valid = !vm.busy && when {
         kind == Kind.PHOTO -> if (editId == null) photos.isNotEmpty() else title.isNotBlank()
-        kind == Kind.PAROLE -> title.isNotBlank() && content.isNotBlank()
-        else -> title.isNotBlank() && (editId != null || file != null) && (albumSel != "__new" || newAlbum.isNotBlank())
+        kind == Kind.PAROLE -> title.isNotBlank() && content.isNotBlank() && albumOk
+        tText -> title.isNotBlank() && content.isNotBlank()
+        else -> title.isNotBlank() && (editId != null || file != null) && albumOk
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -280,10 +312,18 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
 
-        if (isMedia && editId == null) {
-            OutlinedButton({ pickFile.launch(if (kind == Kind.AUDIO) "audio/*" else "video/*") }, Modifier.fillMaxWidth().height(56.dp)) {
+        if (kind == Kind.TEMOIGNAGE && editId == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("video" to "Vidéo", "audio" to "Audio", "text" to "Texte").forEach { (k, t) ->
+                    FilterChip(tType == k, { tType = k; file = null }, label = { Text(t) })
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        if (isMedia && editId == null && !tText) {
+            OutlinedButton({ pickFile.launch(if (wantsAudio) "audio/*" else "video/*") }, Modifier.fillMaxWidth().height(56.dp)) {
                 Icon(Icons.Default.UploadFile, null, tint = Gold); Spacer(Modifier.width(8.dp))
-                Text(file?.let { Files.displayName(ctx, it) } ?: "Choisir le fichier ${if (kind == Kind.AUDIO) "audio" else "vidéo"}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(file?.let { Files.displayName(ctx, it) } ?: "Choisir le fichier ${if (wantsAudio) "audio" else "vidéo"}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -301,6 +341,12 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(artist, { artist = it }, label = { Text(if (kind == Kind.TEMOIGNAGE) "Intervenant (facultatif)" else "Artiste / chorale (facultatif)") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
         }
+        if (kind == Kind.PAROLE) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(author, { author = it }, label = { Text("Auteur / compositeur (facultatif)") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(info, { info = it }, label = { Text("Date / source / numéro (facultatif)") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+        }
         if (hasAlbum) {
             Spacer(Modifier.height(10.dp))
             ExposedDropdownMenuBox(menu, { menu = it }) {
@@ -313,26 +359,27 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
             }
             if (albumSel == "__new") OutlinedTextField(newAlbum, { newAlbum = it }, label = { Text("Nom du nouvel album") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         }
-        if (kind == Kind.PAROLE) {
+        if (kind == Kind.PAROLE || kind == Kind.TEMOIGNAGE) {
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(content, { content = it }, label = { Text("Contenu (paroles)") }, colors = fieldColors, modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp))
+            val lbl = when { kind == Kind.PAROLE -> "Contenu (paroles) — séparez les couplets par une ligne vide ; « Fiverenana » en 1re ligne d'un bloc = refrain"; tText -> "Texte du témoignage"; else -> "Légende / description (facultatif)" }
+            OutlinedTextField(content, { content = it }, label = { Text(lbl) }, colors = fieldColors, modifier = Modifier.fillMaxWidth().heightIn(min = if (kind == Kind.PAROLE) 300.dp else if (tText) 220.dp else 90.dp))
         }
-        if (isMedia) {
+        if (isMedia && !tText) {
             Spacer(Modifier.height(12.dp))
             OutlinedButton({ pickCover.launch("image/*") }, Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Default.Image, null, tint = Gold); Spacer(Modifier.width(8.dp))
                 Text(
                     when {
                         cover != null -> "Image : ${Files.displayName(ctx, cover!!)}"
-                        kind == Kind.AUDIO -> "Image de fond (facultatif — sinon automatique)"
+                        wantsAudio -> "Image de fond (facultatif — sinon automatique)"
                         else -> "Miniature (facultatif — sinon générée de la vidéo)"
                     }, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                Switch(featured, { featured = it }, colors = SwitchDefaults.colors(checkedTrackColor = Gold, checkedThumbColor = Color(0xFF1B1400)))
-                Spacer(Modifier.width(10.dp)); Text("Mettre « À la une » sur l'accueil")
-            }
+        }
+        if (isMedia) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Switch(featured, { featured = it }, colors = SwitchDefaults.colors(checkedTrackColor = Gold, checkedThumbColor = Color(0xFF1B1400)))
+            Spacer(Modifier.width(10.dp)); Text("Mettre « À la une » sur l'accueil")
         }
 
         if (vm.busy) {
@@ -347,9 +394,9 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
                 when {
                     kind == Kind.PHOTO && editId == null -> vm.addPhotos(photos, title, onClose)
                     kind == Kind.PHOTO -> vm.editPhoto(editId!!, title, onClose)
-                    kind == Kind.PAROLE -> vm.saveParole(editId, title, content, "", onClose)
-                    editId == null -> vm.addMedia(kind, title, albumValue, artist, file!!, cover, featured, onClose)
-                    else -> vm.editMedia(kind, editId, title, albumValue, artist, cover, featured, onClose)
+                    kind == Kind.PAROLE -> vm.saveParole(editId, title, content, albumValue, author, info, onClose)
+                    editId == null -> vm.addMedia(kind, title, albumValue, artist, file, cover, featured, if (kind == Kind.TEMOIGNAGE) tType else "", if (kind == Kind.TEMOIGNAGE) content else "", onClose)
+                    else -> vm.editMedia(kind, editId, title, albumValue, artist, cover, featured, if (kind == Kind.TEMOIGNAGE) content else "", onClose)
                 }
             },
             enabled = valid, colors = gold, modifier = Modifier.fillMaxWidth().height(54.dp)

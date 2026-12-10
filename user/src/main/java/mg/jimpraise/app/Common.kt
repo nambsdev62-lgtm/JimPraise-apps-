@@ -80,7 +80,7 @@ fun MediaRow(item: Item, vm: AppVM, s: S, onClick: () -> Unit) {
 fun openItem(vm: AppVM, nav: NavHostController, kind: Kind, m: Media, queue: List<Media>) {
     if (kind == Kind.AUDIO) {
         vm.audio.play(queue, queue.indexOfFirst { it.id == m.id }.coerceAtLeast(0)); nav.go("player")
-    } else nav.go("video/${m.id}")
+    } else if (kind == Kind.TEMOIGNAGE) nav.go("list/temoignage") else nav.go("video/${m.id}")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,14 +155,14 @@ fun MiniPlayer(vm: AppVM, nav: NavHostController) {
 private data class Tab(val key: String, val route: String, val icon: ImageVector)
 
 @Composable
-fun BottomBar(nav: NavHostController, sel: String, s: S) {
+fun BottomBar(nav: NavHostController, sel: String, s: S, bibleLabel: String) {
     val tabs = listOf(
         Triple("home", "home", Icons.Default.Home), Triple("audio", "list/audio", Icons.Default.Headphones),
         Triple("clip", "list/clip", Icons.Default.Movie), Triple("parole", "list/parole", Icons.Default.MenuBook),
-        Triple("share", "share", Icons.Default.Share), Triple("temoignage", "list/temoignage", Icons.Default.ChatBubble),
+        Triple("baiboly", "baiboly", Icons.Default.AutoStories), Triple("temoignage", "list/temoignage", Icons.Default.ChatBubble),
         Triple("photos", "photos", Icons.Default.PhotoLibrary)
     )
-    val labels = mapOf("home" to s.home, "audio" to s.audio, "clip" to s.clip, "parole" to s.lyrics, "share" to s.share, "temoignage" to s.testimony, "photos" to s.photos)
+    val labels = mapOf("home" to s.home, "audio" to s.audio, "clip" to s.clip, "parole" to s.lyrics, "baiboly" to bibleLabel, "temoignage" to s.testimony, "photos" to s.photos)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clip(RoundedCornerShape(26.dp)).background(Navy3)
             .border(1.dp, Gold.copy(0.35f), RoundedCornerShape(26.dp)).padding(horizontal = 4.dp, vertical = 6.dp)

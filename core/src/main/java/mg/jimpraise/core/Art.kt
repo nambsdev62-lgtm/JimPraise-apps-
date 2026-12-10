@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,9 +49,10 @@ fun ArtBackground(seed: Int, modifier: Modifier = Modifier.fillMaxSize(), animat
         val tr = rememberInfiniteTransition(label = "art")
         tr.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "t").value
     } else 0.25f
-    if (bgs.isNotEmpty()) {
+    val pick = if (bgs.isEmpty()) -1 else Math.floorMod(seed, bgs.size + 1)
+    if (pick in bgs.indices) {
         Image(
-            painterResource(bgs[Math.floorMod(seed, bgs.size)]), null,
+            painterResource(bgs[pick]), null,
             modifier.graphicsLayer { val z = 1f + 0.12f * t; scaleX = z; scaleY = z },
             contentScale = ContentScale.Crop
         )
@@ -95,6 +97,23 @@ fun ArtBackground(seed: Int, modifier: Modifier = Modifier.fillMaxSize(), animat
                 val rr = w * (0.012f + 0.03f * fr(i * 0.37f))
                 drawCircle(Color.White.copy(alpha = 0.06f + 0.12f * fr(i * 0.53f)), rr, Offset(x, y))
             }
+        }
+    }
+}
+
+/** Fond général de l'appli : la photo bg_1 (si présente) assombrie par un dégradé, sinon le dégradé bleu nuit. */
+@Composable
+fun AppBackdrop(modifier: Modifier = Modifier.fillMaxSize()) {
+    val ctx = LocalContext.current
+    val bgs = remember { findBgs(ctx) }
+    androidx.compose.foundation.layout.Box(modifier) {
+        if (bgs.isNotEmpty()) {
+            Image(painterResource(bgs[0]), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = androidx.compose.ui.Alignment.TopCenter)
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99081334), Color(0xCC081334), Color(0xF2050B22))))
+            )
+        } else {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(BgBrush))
         }
     }
 }

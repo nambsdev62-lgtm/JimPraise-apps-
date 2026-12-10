@@ -1,6 +1,9 @@
 package mg.jimpraise.app
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -41,6 +44,8 @@ private fun featuredItems(c: Catalog): List<Item> {
 @Composable
 fun HomeScreen(vm: AppVM, nav: NavHostController, s: S) {
     val c = vm.catalog
+    val ctx = LocalContext.current
+    val x = extra(vm.lang)
     val featured = remember(c) { featuredItems(c) }
     LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
         item {
@@ -60,6 +65,22 @@ fun HomeScreen(vm: AppVM, nav: NavHostController, s: S) {
                 Text("Louange • Adoration • Partage • Témoignage", fontSize = 12.sp, color = Color.White.copy(0.9f))
             }
         }
+        if (c.live.active && c.live.url.isNotBlank()) item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(18.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFC62828), Color(0xFF7F1010)))).border(1.dp, Color.White.copy(0.35f), RoundedCornerShape(18.dp))
+                    .clickable { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.live.url))) } catch (_: Exception) {} }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Sensors, null, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(x.live, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text(c.live.title.ifBlank { x.liveOpen }, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Default.ChevronRight, null)
+            }
+        }
         if (vm.loading && c.latestDate() == 0L) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) } }
         if (vm.error != null && c.latestDate() == 0L) item {
             Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -68,7 +89,7 @@ fun HomeScreen(vm: AppVM, nav: NavHostController, s: S) {
             }
         }
         if (featured.isNotEmpty()) item { Featured(featured, vm, nav, s) }
-        item { QuickRow(nav, s) }
+        item { QuickRow(nav, s, x.baiboly) }
 
         // Audio
         item { SectionTitle(Icons.Default.Headphones, s.audio, s.seeAll) { nav.go("list/audio") } }
@@ -166,13 +187,14 @@ private fun Featured(list: List<Item>, vm: AppVM, nav: NavHostController, s: S) 
 }
 
 @Composable
-private fun QuickRow(nav: NavHostController, s: S) {
+private fun QuickRow(nav: NavHostController, s: S, bible: String) {
     val q = listOf(
+        Triple(bible, Icons.Default.AutoStories, "baiboly"),
         Triple(s.audio, Icons.Default.Headphones, "list/audio"), Triple(s.clip, Icons.Default.Movie, "list/clip"),
         Triple(s.share, Icons.Default.Share, "share"), Triple(s.testimony, Icons.Default.ChatBubble, "list/temoignage"),
         Triple(s.photos, Icons.Default.PhotoLibrary, "photos"), Triple(s.lyrics, Icons.Default.MenuBook, "list/parole")
     )
-    val cols = listOf(Color(0xFF1B6FD6), Color(0xFF7A3BD1), Color(0xFF17935F), Color(0xFFE5822A), Color(0xFFD6457E), Color(0xFF3A3F8F))
+    val cols = listOf(Color(0xFFB8860B), Color(0xFF1B6FD6), Color(0xFF7A3BD1), Color(0xFF17935F), Color(0xFFE5822A), Color(0xFFD6457E), Color(0xFF3A3F8F))
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
         items(q.size) { i ->
             val (label, icon, route) = q[i]

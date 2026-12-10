@@ -7,9 +7,14 @@ enum class Kind(val dir: String) { AUDIO("audio"), CLIP("clip"), TEMOIGNAGE("tem
 @Serializable data class Album(val id: String, val title: String, val type: String = "audio")
 @Serializable data class Media(
     val id: String, val title: String, val file: String, val album: String = "", val artist: String = "",
-    val cover: String = "", val date: Long = 0, val size: Long = 0
+    val cover: String = "", val date: Long = 0, val size: Long = 0,
+    val mtype: String = "", val text: String = ""
 )
-@Serializable data class Parole(val id: String, val title: String, val content: String, val album: String = "", val date: Long = 0)
+@Serializable data class Parole(
+    val id: String, val title: String, val content: String, val album: String = "", val date: Long = 0,
+    val author: String = "", val info: String = ""
+)
+@Serializable data class Live(val title: String = "", val url: String = "", val active: Boolean = false)
 @Serializable data class Photo(val id: String, val title: String, val file: String, val date: Long = 0)
 @Serializable data class Catalog(
     val albums: List<Album> = emptyList(),
@@ -19,6 +24,7 @@ enum class Kind(val dir: String) { AUDIO("audio"), CLIP("clip"), TEMOIGNAGE("tem
     val paroles: List<Parole> = emptyList(),
     val photos: List<Photo> = emptyList(),
     val featured: List<String> = emptyList(),
+    val live: Live = Live(),
     val updated: Long = 0
 )
 

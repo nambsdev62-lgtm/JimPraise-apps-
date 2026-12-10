@@ -55,50 +55,70 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy = true; progress = -1f; err = null
             var ok = false
-            try { block(); ok = true } catch (e: Exception) { err = e.message ?: "Erreur" }
+            try { block(); ok = true } catch (e: Exception) { err = (if (status.isNotBlank()) "[$status] " else "") + (e.message ?: "Erreur") }
             busy = false; status = ""; progress = -1f
             if (ok) onDone()
         }
     }
 
-    /** album : "" = Album hafa, id existant, ou "new:Nom" pour créer. */
-    fun addMedia(kind: Kind, title: String, album: String, artist: String, file: Uri, cover: Uri?, featured: Boolean, onDone: () -> Unit) =
-        task(onDone) {
-            val g = gh; val id = newId()
-            val (src, path, coverFile) = withContext(Dispatchers.IO) {
+    private fun albumType(k: Kind) = when (k) { Kind.CLIP -> "clip"; Kind.PAROLE -> "parole"; else -> "audio" }
+    private fun newAlbumOf(kind: Kind, album: String): Album? =
+        if (album.startsWith("new:")) Album(newId(), album.removePrefix("new:").trim(), albumType(kind)) else null
+
+    /** album : "" = Album hafa, id existant, ou "new:Nom" pour créer. file == null → témoignage texte. */
+    fun addMedia(
+        kind: Kind, title: String, album: String, artist: String, file: Uri?, cover: Uri?, featured: Boolean,
+        mtype: String, text: String, onDone: () -> Unit
+    ) = task(onDone) {
+        val g = gh; val id = newId()
+        var src: File? = null; var path = ""; var coverFile: File? = null
+        if (file != null) {
+            val r = withContext(Dispatchers.IO) {
                 status = "Préparation du fichier…"
                 val name = Files.displayName(ctx, file)
-                val ext = Files.ext(name, if (kind == Kind.AUDIO) "mp3" else "mp4")
+                val isAudio = kind == Kind.AUDIO || mtype == "audio"
+                val ext = Files.ext(name, if (isAudio) "mp3" else "mp4")
                 val f = Files.copyToCache(ctx, file, "$id.$ext")
                 val cf = File(ctx.cacheDir, "cover_$id.jpg")
                 val cv: File? = when {
                     cover != null -> Files.downscale(ctx, cover, 1080, cf)
-                    kind == Kind.AUDIO -> Files.embeddedArt(ctx, file, cf)
+                    isAudio -> Files.embeddedArt(ctx, file, cf)
                     else -> Files.videoThumb(ctx, file, cf)
                 }
                 Triple(f, "media/${kind.dir}/$id.$ext", cv)
             }
-            if (src.length() > MAX_BYTES) { error("Fichier trop gros (${fmtSize(src.length())}). Limite : ~1,9 Go.") }
-            status = "Envoi du fichier…"
-            val finalPath = if (src.length() > REPO_MAX) g.uploadAsset(src, path.substringAfterLast('/')) { progress = it } else { g.put(path, src, "Ajout ${kind.dir} : $title") { progress = it }; path }
-            var coverPath = ""
-            if (coverFile != null) {
-                status = "Envoi de l'image…"; progress = -1f
-                coverPath = "media/covers/$id.jpg"; g.put(coverPath, coverFile, "Image : $title")
-            }
-            status = "Mise à jour du catalogue…"
-            val newAlbum = if (album.startsWith("new:")) Album(newId(), album.removePrefix("new:").trim(), if (kind == Kind.AUDIO) "audio" else "clip") else null
-            val m = Media(id, title.trim(), finalPath, newAlbum?.id ?: album, artist.trim(), coverPath, System.currentTimeMillis(), src.length())
-            catalog = g.mutate("Catalogue : +$title") { c ->
-                var n = c.copy(albums = c.albums + listOfNotNull(newAlbum))
-                n = n.withItems(kind, n.items(kind) + m)
-                if (featured && kind != Kind.PAROLE) n = n.copy(featured = (listOf(id) + n.featured).distinct().take(6))
-                n
-            }
-            src.delete(); coverFile?.delete()
+            src = r.first; path = r.second; coverFile = r.third
+        } else if (cover != null) {
+            coverFile = withContext(Dispatchers.IO) { Files.downscale(ctx, cover, 1080, File(ctx.cacheDir, "cover_$id.jpg")) }
         }
+        val srcF = src
+        val sz = srcF?.length() ?: 0L
+        if (sz > MAX_BYTES) error("Fichier trop gros (${fmtSize(sz)}). Limite : ~1,9 Go.")
+        var finalPath = ""
+        if (srcF != null) {
+            status = "Envoi du fichier…"
+            finalPath = if (sz > REPO_MAX) g.uploadAsset(srcF, path.substringAfterLast('/')) { progress = it }
+            else { g.put(path, srcF, "Ajout ${kind.dir} : $title") { progress = it }; path }
+        }
+        var coverPath = ""
+        val cf2 = coverFile
+        if (cf2 != null) {
+            status = "Envoi de l'image…"; progress = -1f
+            coverPath = "media/covers/$id.jpg"; g.put(coverPath, cf2, "Image : $title")
+        }
+        status = "Mise à jour du catalogue…"
+        val newAlbum = newAlbumOf(kind, album)
+        val m = Media(id, title.trim(), finalPath, newAlbum?.id ?: album, artist.trim(), coverPath, System.currentTimeMillis(), sz, mtype, text.trim())
+        catalog = g.mutate("Catalogue : +$title") { c ->
+            var n = c.copy(albums = c.albums + listOfNotNull(newAlbum))
+            n = n.withItems(kind, n.items(kind) + m)
+            if (featured) n = n.copy(featured = (listOf(id) + n.featured).distinct().take(6))
+            n
+        }
+        srcF?.delete(); cf2?.delete()
+    }
 
-    fun editMedia(kind: Kind, id: String, title: String, album: String, artist: String, cover: Uri?, featured: Boolean, onDone: () -> Unit) =
+    fun editMedia(kind: Kind, id: String, title: String, album: String, artist: String, cover: Uri?, featured: Boolean, text: String, onDone: () -> Unit) =
         task(onDone) {
             val g = gh
             val old = catalog.items(kind).firstOrNull { it.id == id } ?: error("Introuvable")
@@ -108,30 +128,38 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
                 val f = withContext(Dispatchers.IO) { Files.downscale(ctx, cover, 1080, File(ctx.cacheDir, "cover_$id.jpg")) }
                 coverPath = "media/covers/$id-${newId()}.jpg"; g.put(coverPath, f, "Image : $title"); f.delete()
             }
-            val newAlbum = if (album.startsWith("new:")) Album(newId(), album.removePrefix("new:").trim(), if (kind == Kind.AUDIO) "audio" else "clip") else null
+            val newAlbum = newAlbumOf(kind, album)
             status = "Mise à jour…"
             catalog = g.mutate("Modif : $title") { c ->
                 var n = c.copy(albums = c.albums + listOfNotNull(newAlbum))
-                n = n.withItems(kind, n.items(kind).map { if (it.id == id) it.copy(title = title.trim(), album = newAlbum?.id ?: album, artist = artist.trim(), cover = coverPath) else it })
+                n = n.withItems(kind, n.items(kind).map {
+                    if (it.id == id) it.copy(title = title.trim(), album = newAlbum?.id ?: album, artist = artist.trim(), cover = coverPath, text = text.trim()) else it
+                })
                 n.copy(featured = if (featured) (listOf(id) + n.featured).distinct().take(6) else n.featured - id)
             }
             if (cover != null && old.cover.isNotBlank() && old.cover != coverPath) runCatching { g.delete(old.cover) }
         }
+
+    fun saveLive(live: Live, onDone: () -> Unit) = task(onDone) {
+        catalog = gh.mutate("Live") { c -> c.copy(live = live) }
+    }
 
     fun deleteMedia(kind: Kind, id: String) = task {
         val g = gh
         val old = catalog.items(kind).firstOrNull { it.id == id } ?: return@task
         status = "Suppression…"
         catalog = g.mutate("Suppression : ${old.title}") { c -> c.withItems(kind, c.items(kind).filter { it.id != id }).copy(featured = c.featured - id) }
-        runCatching { if (old.file.startsWith("http")) g.deleteAsset(old.file) else g.delete(old.file) }
+        if (old.file.isNotBlank()) runCatching { if (old.file.startsWith("http")) g.deleteAsset(old.file) else g.delete(old.file) }
         if (old.cover.isNotBlank()) runCatching { g.delete(old.cover) }
     }
 
-    fun saveParole(id: String?, title: String, content: String, album: String, onDone: () -> Unit) = task(onDone) {
-        val g = gh
-        catalog = g.mutate("Paroles : $title") { c ->
-            if (id == null) c.copy(paroles = c.paroles + Parole(newId(), title.trim(), content.trim(), album, System.currentTimeMillis()))
-            else c.copy(paroles = c.paroles.map { if (it.id == id) it.copy(title = title.trim(), content = content.trim(), album = album) else it })
+    fun saveParole(id: String?, title: String, content: String, album: String, author: String, info: String, onDone: () -> Unit) = task(onDone) {
+        val newAlbum = newAlbumOf(Kind.PAROLE, album)
+        val alb = newAlbum?.id ?: album
+        catalog = gh.mutate("Paroles : $title") { c ->
+            val base = c.copy(albums = c.albums + listOfNotNull(newAlbum))
+            if (id == null) base.copy(paroles = base.paroles + Parole(newId(), title.trim(), content.trim(), alb, System.currentTimeMillis(), author.trim(), info.trim()))
+            else base.copy(paroles = base.paroles.map { if (it.id == id) it.copy(title = title.trim(), content = content.trim(), album = alb, author = author.trim(), info = info.trim()) else it })
         }
     }
     fun deleteParole(id: String) = task { catalog = gh.mutate("Suppression paroles") { c -> c.copy(paroles = c.paroles.filter { it.id != id }) } }
@@ -160,7 +188,7 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
     fun deletePhoto(id: String) = task {
         val g = gh; val old = catalog.photos.firstOrNull { it.id == id } ?: return@task
         catalog = g.mutate("Suppression photo") { c -> c.copy(photos = c.photos.filter { it.id != id }) }
-        runCatching { if (old.file.startsWith("http")) g.deleteAsset(old.file) else g.delete(old.file) }
+        if (old.file.isNotBlank()) runCatching { if (old.file.startsWith("http")) g.deleteAsset(old.file) else g.delete(old.file) }
     }
 
     fun addAlbum(title: String, type: String, onDone: () -> Unit) = task(onDone) {

@@ -34,3 +34,14 @@ Chaque audio peut aussi avoir sa propre image (champ « Image de fond » dans l'
 
 ## Limites
 GitHub refuse les fichiers > 100 Mo : l'admin bloque au-delà de ~95 Mo (compressez les vidéos en 720p).
+
+## Nouveautés v2
+- Fond d'appli = `user/src/main/res/drawable-nodpi/bg_1.jpg` (photo) ; logo = `ic_launcher.png` (user et admin).
+- Paroles : albums, auteur, info, strophes/refrains mis en forme.
+- Témoignages en « reels » (vidéo, audio, texte) + bannière LIVE (lien Facebook/YouTube/TikTok saisi dans l'admin).
+- Baiboly MG 65 audio (liste dans `user/src/main/assets/baiboly_mg65.csv`) avec téléchargement hors ligne par livre.
+
+## Liens de téléchargement directs (après chaque build)
+- Utilisateur : https://github.com/nambsdev62-lgtm/JimPraise-apps-/releases/download/apk/JimPraise.apk
+- Admin : https://github.com/nambsdev62-lgtm/JimPraise-apps-/releases/download/apk/JimPraise-Admin.apk
+(le dépôt JimPraise-apps- doit être public pour que n'importe qui puisse télécharger)

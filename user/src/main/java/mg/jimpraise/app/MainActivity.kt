@@ -24,7 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import mg.jimpraise.core.BgBrush
+import mg.jimpraise.core.AppBackdrop
 import mg.jimpraise.core.JimTheme
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +48,7 @@ fun Root(vm: AppVM = viewModel()) {
         route.startsWith("home") -> "home"
         route.startsWith("list") -> back?.arguments?.getString("kind") ?: ""
         route == "share" -> "share"
+        route == "baiboly" -> "baiboly"
         route == "photos" -> "photos"
         else -> ""
     }
@@ -61,11 +62,12 @@ fun Root(vm: AppVM = viewModel()) {
             if (miss.isNotEmpty()) launcher.launch(miss.toTypedArray())
         }
     }
-    Box(Modifier.fillMaxSize().background(BgBrush)) {
+    Box(Modifier.fillMaxSize()) {
+        AppBackdrop()
         Scaffold(
             containerColor = Color.Transparent,
             bottomBar = {
-                if (sel.isNotEmpty()) Column { MiniPlayer(vm, nav); BottomBar(nav, sel, s) }
+                if (sel.isNotEmpty()) Column { MiniPlayer(vm, nav); BottomBar(nav, sel, s, extra(vm.lang).baiboly) }
             }
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
@@ -85,6 +87,7 @@ fun Root(vm: AppVM = viewModel()) {
                     composable("photos") { PhotosScreen(vm, nav, s) }
                     composable("photo/{idx}") { e -> PhotoViewer(vm, nav, s, e.arguments?.getString("idx")?.toIntOrNull() ?: 0) }
                     composable("share") { ShareScreen(vm, nav, s) }
+                    composable("baiboly") { BaibolyScreen(vm, nav, s) }
                     composable("favs") { FeedScreen(vm, nav, s, s.favs, favs = true) }
                     composable("news") { FeedScreen(vm, nav, s, s.news, favs = false) }
                 }

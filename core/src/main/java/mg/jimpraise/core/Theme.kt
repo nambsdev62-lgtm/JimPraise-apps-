@@ -1,5 +1,6 @@
 package mg.jimpraise.core
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
@@ -11,6 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -57,10 +61,29 @@ fun JimTheme(content: @Composable () -> Unit) {
 
 @Composable
 fun Logo(size: TextUnit = 34.sp) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.MusicNote, null, tint = Gold, modifier = Modifier.size((size.value * 1.05f).dp))
-        Text("JIM", fontWeight = FontWeight.Black, fontSize = size, color = Color.White)
-        Spacer(Modifier.width(6.dp))
-        Text("Praise", fontFamily = FontFamily.Cursive, fontStyle = FontStyle.Italic, fontSize = size * 1.25f, color = Gold)
+    val h = size.value.dp
+    Column(Modifier.width(IntrinsicSize.Max)) {
+        Box(Modifier.fillMaxWidth().height(h * 0.95f)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = this.size.width; val ht = this.size.height
+                for (i in 0 until 5) {
+                    val y = ht * 0.55f + i * ht * 0.06f
+                    val p = Path().apply { moveTo(0f, y + ht * 0.25f); quadraticBezierTo(w * 0.5f, y - ht * 0.75f, w, y + ht * 0.15f) }
+                    drawPath(p, Gold.copy(alpha = 0.55f), style = Stroke(width = 1.3.dp.toPx()))
+                }
+            }
+            Icon(Icons.Default.MusicNote, null, tint = Gold, modifier = Modifier.align(Alignment.TopCenter).size(h * 0.95f))
+            Text("♪", color = GoldL, fontSize = size * 0.7f, modifier = Modifier.align(Alignment.TopStart).padding(start = h * 1.1f, top = h * 0.25f))
+            Text("♫", color = GoldL, fontSize = size * 0.6f, modifier = Modifier.align(Alignment.TopEnd).padding(end = h * 0.9f, top = h * 0.05f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("JIM", fontWeight = FontWeight.Black, fontSize = size * 1.15f, color = Color.White)
+            Spacer(Modifier.width(6.dp))
+            Text("Praise", fontFamily = FontFamily.Cursive, fontStyle = FontStyle.Italic, fontSize = size * 1.4f, color = Gold)
+        }
+        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+            val p = Path().apply { moveTo(0f, this@Canvas.size.height * 0.9f); quadraticBezierTo(this@Canvas.size.width * 0.5f, -this@Canvas.size.height * 0.6f, this@Canvas.size.width, this@Canvas.size.height * 0.5f) }
+            drawPath(p, GoldBrush, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+        }
     }
 }

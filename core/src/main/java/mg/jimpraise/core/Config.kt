@@ -14,9 +14,9 @@ object Config {
     const val REPO = "JimPraise-data"
     const val BRANCH = "main"
     const val CATALOG_PATH = "data/catalog.json"
-    const val APP_LINK = "https://github.com/nambsdev62-lgtm/JimPraise-apps-"
+    const val APP_LINK = "https://github.com/nambsdev62-lgtm/JimPraise-apps-/releases/download/apk/JimPraise.apk"
     fun raw(path: String) = "https://raw.githubusercontent.com/$OWNER/$REPO/$BRANCH/$path"
-    fun url(path: String) = if (path.isBlank()) "" else if (path.startsWith("http")) path else raw(path)
+    fun url(path: String) = if (path.isBlank()) "" else if (path.contains("://")) path else raw(path)
 }
 
 object Net {

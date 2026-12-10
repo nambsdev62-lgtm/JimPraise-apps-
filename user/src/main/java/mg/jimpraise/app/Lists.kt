@@ -48,18 +48,8 @@ fun ListScreen(vm: AppVM, nav: NavHostController, s: S, kindKey: String, album0:
     var album by remember(album0) { mutableStateOf(album0) } // "" = tous, "-" = album hafa
     var sheet by remember { mutableStateOf<Item?>(null) }
 
-    if (kindKey == "parole") {
-        val list = c.paroles.sortedBy { it.title.lowercase() }.filter { q.isBlank() || it.title.contains(q, true) || it.content.contains(q, true) }
-        Column(Modifier.fillMaxSize()) {
-            TopTitle(s.lyrics)
-            SearchField(q, { q = it }, s.search)
-            LazyColumn {
-                if (list.isEmpty()) item { EmptyState(s) }
-                items(list, key = { it.id }) { p -> ParoleRow(p, vm, s) { nav.go("lyrics/${p.id}") } }
-            }
-        }
-        return
-    }
+    if (kindKey == "parole") { ParoleListScreen(vm, nav, s, album0); return }
+    if (kindKey == "temoignage") { ReelsScreen(vm, nav, s); return }
 
     val kind = when (kindKey) { "clip" -> Kind.CLIP; "temoignage" -> Kind.TEMOIGNAGE; else -> Kind.AUDIO }
     val all = c.items(kind).sortedByDescending { it.date }

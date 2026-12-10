@@ -3,6 +3,8 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,11 +19,23 @@ jobs:
           gradle-version: 8.9
       - name: Build user + admin
         run: gradle :user:assembleRelease :admin:assembleRelease --no-daemon --stacktrace
+      - name: Nommer les APK
+        run: |
+          mkdir -p out
+          cp user/build/outputs/apk/release/*.apk out/JimPraise.apk
+          cp admin/build/outputs/apk/release/*.apk out/JimPraise-Admin.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JimPraise-User-APK
-          path: user/build/outputs/apk/release/*.apk
-      - uses: actions/upload-artifact@v4
+          name: JimPraise-APK
+          path: out/*.apk
+      - name: Publier les liens de téléchargement directs
+        uses: softprops/action-gh-release@v2
         with:
-          name: JimPraise-Admin-APK
-          path: admin/build/outputs/apk/release/*.apk
+          tag_name: apk
+          name: JIM Praise - dernière version (APK)
+          body: |
+            Téléchargement direct :
+            - JimPraise.apk (application utilisateur)
+            - JimPraise-Admin.apk (administration)
+          files: out/*.apk
+          make_latest: "true"

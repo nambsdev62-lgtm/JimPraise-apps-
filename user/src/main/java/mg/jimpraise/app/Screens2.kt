@@ -95,7 +95,7 @@ fun LangScreen(vm: AppVM, nav: NavHostController) {
     var sel by remember { mutableStateOf(vm.lang.ifBlank { "mg" }) }
     val s = strings(sel)
     Box(Modifier.fillMaxSize()) {
-        ArtBackground(7, Modifier.fillMaxSize(), animated = true)
+        AppBackdrop()
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99071641), Color(0xCC071641)))))
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Logo(46.sp)
@@ -190,8 +190,8 @@ fun PlayerScreen(vm: AppVM, nav: NavHostController, s: S) {
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.toggleFav(m.id) }) { Icon(if (m.id in vm.favs) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = Gold) }
-                IconButton({ downloadFile(ctx, m.title, m.file); Toast.makeText(ctx, s.dl, Toast.LENGTH_SHORT).show() }) { Icon(Icons.Default.Download, null) }
-                IconButton({ shareMedia(ctx, m) }) { Icon(Icons.Default.Share, null) }
+                if (!m.id.startsWith("bible-")) IconButton({ downloadFile(ctx, m.title, m.file); Toast.makeText(ctx, s.dl, Toast.LENGTH_SHORT).show() }) { Icon(Icons.Default.Download, null) }
+                IconButton({ if (m.id.startsWith("bible-")) shareText(ctx, "${m.title} • Baiboly MG 65 • JIM Praise") else shareMedia(ctx, m) }) { Icon(Icons.Default.Share, null) }
                 TextButton({ a.cycleSpeed() }) { Text("${a.speed}x", color = if (a.speed != 1f) Gold else Color.White, fontWeight = FontWeight.Bold) }
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.Timer, null, tint = if (a.sleepAt > 0) Gold else Color.White) }
@@ -261,41 +261,6 @@ fun VideoScreen(vm: AppVM, nav: NavHostController, s: S, id: String) {
                     MediaRow(Item(item.kind, o), vm, s) { nav.navigate("video/${o.id}") { popUpTo("video/{id}") { inclusive = true } } }
                 }
             }
-        }
-    }
-}
-
-/* ---------------------------------------------------------------- Paroles */
-@Composable
-fun LyricsScreen(vm: AppVM, nav: NavHostController, s: S, id: String) {
-    val p = vm.catalog.paroles.firstOrNull { it.id == id }
-    if (p == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
-    val ctx = LocalContext.current
-    var size by remember { mutableFloatStateOf(20f) }
-    val view = LocalView.current
-    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
-    val song = vm.catalog.audios.firstOrNull { it.title.trim().equals(p.title.trim(), true) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, null) }
-            Spacer(Modifier.weight(1f))
-            IconButton({ size = (size - 2f).coerceAtLeast(14f) }) { Icon(Icons.Default.TextDecrease, null) }
-            IconButton({ size = (size + 2f).coerceAtMost(40f) }) { Icon(Icons.Default.TextIncrease, null) }
-            IconButton({
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(p.title, "${p.title}\n\n${p.content}"))
-                Toast.makeText(ctx, s.copied, Toast.LENGTH_SHORT).show()
-            }) { Icon(Icons.Default.ContentCopy, null) }
-            IconButton({ shareText(ctx, "${p.title}\n\n${p.content}\n\nJIM Praise") }) { Icon(Icons.Default.Share, null) }
-            IconButton({ vm.toggleFav(p.id) }) { Icon(if (p.id in vm.favs) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = Gold) }
-        }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-            Text(p.title, fontSize = 28.sp, fontWeight = FontWeight.Black, color = Gold)
-            if (song != null) TextButton({ openItem(vm, nav, Kind.AUDIO, song, vm.catalog.audios.sortedByDescending { it.date }) }) {
-                Icon(Icons.Default.Headphones, null); Spacer(Modifier.width(6.dp)); Text(s.listen)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(p.content, fontSize = size.sp, lineHeight = (size * 1.5f).sp)
-            Spacer(Modifier.height(40.dp))
         }
     }
 }

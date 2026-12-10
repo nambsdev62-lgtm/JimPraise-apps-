@@ -35,6 +35,9 @@ class Store(ctx: Context) {
     var lastNotified: Long
         get() = sp.getLong("notified", 0L)
         set(v) { sp.edit().putLong("notified", v).apply() }
+    var lastBible: String
+        get() = sp.getString("lastBible", "") ?: ""
+        set(v) { sp.edit().putString("lastBible", v).apply() }
     var cached: String?
         get() = sp.getString("catalog", null)
         set(v) { sp.edit().putString("catalog", v).apply() }
@@ -49,11 +52,19 @@ class AudioCtl(private val ctx: Context) {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     var speed by mutableFloatStateOf(1f)
     var sleepAt by mutableLongStateOf(0L)
+    val fallbacks = mutableMapOf<String, String>()
     private var pending: (() -> Unit)? = null
     private val handler = Handler(Looper.getMainLooper())
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { index = controller?.currentMediaItemIndex ?: 0 }
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            val c = controller ?: return
+            val cur = c.currentMediaItem ?: return
+            val alt = fallbacks.remove(cur.mediaId) ?: return
+            c.replaceMediaItem(c.currentMediaItemIndex, cur.buildUpon().setUri(alt).build())
+            c.prepare(); c.play()
+        }
     }
 
     init {
@@ -75,8 +86,9 @@ class AudioCtl(private val ctx: Context) {
                 .apply { if (m.cover.isNotBlank()) setArtworkUri(Uri.parse(Config.url(m.cover))) }.build()
         ).build()
 
-    fun play(list: List<Media>, i: Int) {
+    fun play(list: List<Media>, i: Int, alt: Map<String, String> = emptyMap()) {
         queue = list; index = i
+        fallbacks.clear(); fallbacks.putAll(alt)
         val go: () -> Unit = {
             val c = controller!!
             c.setMediaItems(list.map { item(it) }, i, 0L); c.prepare(); c.play()
@@ -107,6 +119,7 @@ class AudioCtl(private val ctx: Context) {
 class AppVM(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
     val audio = AudioCtl(app)
+    val bible = BibleStore(app, viewModelScope)
     var catalog by mutableStateOf(Catalog())
     var loading by mutableStateOf(true)
     var error by mutableStateOf<String?>(null)
@@ -132,6 +145,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun toggleFav(id: String) { favs = if (id in favs) favs - id else favs + id; store.favs = favs }
     fun markSeen() { seen = System.currentTimeMillis(); store.lastSeen = seen }
     val hasNews: Boolean get() = catalog.latestDate() > seen
+
+    fun playBible(bookNum: Int, startIdx: Int) {
+        val chs = bible.chapters.filter { it.bookNum == bookNum }
+        if (chs.isEmpty()) return
+        val i = startIdx.coerceIn(0, chs.size - 1)
+        val alt = chs.filter { !bible.has(it) && it.url2.isNotBlank() }.associate { "bible-${it.bookNum}-${it.n}" to it.url2 }
+        audio.play(chs.map { bible.mediaOf(it) }, i, alt)
+        store.lastBible = "$bookNum|${chs[i].n}"
+    }
 
     fun find(id: String): Item? = catalog.allMedia().firstOrNull { it.m.id == id }
 }
