@@ -1,6 +1,20 @@
 package mg.jimpraise.admin
 
+import android.Manifest
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.graphics.asImageBitmap
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
+import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,8 +47,8 @@ private val fieldColors @Composable get() = OutlinedTextFieldDefaults.colors(
 private val gold @Composable get() = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF1B1400))
 
 private class Editing(val kind: Kind, val id: String?)
-private val TABS = listOf("Audio", "Clips", "Témoignages", "Paroles", "Photos", "Albums")
-private val TAB_KINDS = listOf(Kind.AUDIO, Kind.CLIP, Kind.TEMOIGNAGE, Kind.PAROLE, Kind.PHOTO, null)
+private val TABS = listOf("Audio", "Clips", "Témoignages", "Paroles", "Photos", "Albums", "Inbox")
+private val TAB_KINDS = listOf(Kind.AUDIO, Kind.CLIP, Kind.TEMOIGNAGE, Kind.PAROLE, Kind.PHOTO, null, null)
 
 @Composable
 fun AdminApp(vm: AdminVM) {
@@ -78,6 +92,7 @@ fun Dashboard(vm: AdminVM) {
     var newAlbum by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<(() -> Unit)?>(null) }
     val c = vm.catalog
+    LaunchedEffect(tab) { if (tab == 6 && vm.fbUser != null && !vm.inboxLoaded) vm.loadInbox() }
 
     editing?.let { e ->
         BackHandler { editing = null }
@@ -96,7 +111,7 @@ fun Dashboard(vm: AdminVM) {
                     IconButton({ showSettings = true }) { Icon(Icons.Default.Settings, null) }
                 }
                 ScrollableTabRow(tab, containerColor = Color.Transparent, contentColor = Gold, edgePadding = 8.dp) {
-                    TABS.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t, fontWeight = FontWeight.SemiBold) }) }
+                    TABS.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(if (i == 6 && vm.inbox.isNotEmpty()) "Inbox (" + vm.inbox.size + ")" else t, fontWeight = FontWeight.SemiBold) }) }
                 }
                 if (vm.busy) {
                     if (vm.progress >= 0f) LinearProgressIndicator({ vm.progress }, Modifier.fillMaxWidth(), color = Gold) else LinearProgressIndicator(Modifier.fillMaxWidth(), color = Gold)
@@ -106,7 +121,7 @@ fun Dashboard(vm: AdminVM) {
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (tab != 6) ExtendedFloatingActionButton(
                 onClick = { val k = TAB_KINDS[tab]; if (k == null) newAlbum = true else editing = Editing(k, null) },
                 containerColor = Gold, contentColor = Color(0xFF1B1400), icon = { Icon(Icons.Default.Add, null) },
                 text = { Text(if (TAB_KINDS[tab] == null) "Album" else "Ajouter", fontWeight = FontWeight.Bold) }
@@ -115,7 +130,7 @@ fun Dashboard(vm: AdminVM) {
     ) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 90.dp)) {
             val kind = TAB_KINDS[tab]
-            when (kind) {
+            if (tab == 6) inboxContent(vm) else when (kind) {
                 Kind.AUDIO, Kind.CLIP, Kind.TEMOIGNAGE -> {
                     val kind: Kind = kind!!
                     val list = c.items(kind).sortedByDescending { it.date }
@@ -287,6 +302,18 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
     }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) cover = u }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { l -> if (l.isNotEmpty()) photos = l }
+    var pendingPhoto by remember { mutableStateOf<Uri?>(null) }
+    var pendingVideo by remember { mutableStateOf<Uri?>(null) }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = pendingPhoto
+        if (ok && u != null) { if (kind == Kind.PHOTO) photos = photos + u else cover = u }
+    }
+    val takeVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        val u = pendingVideo
+        if (ok && u != null) { file = u; if (title.isBlank()) title = "Vidéo " + fmtDate(System.currentTimeMillis()) }
+    }
+    fun newCapUri(ext: String): Uri =
+        FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", File(ctx.cacheDir, "cap_" + System.nanoTime() + "." + ext))
 
     val isMedia = kind == Kind.AUDIO || kind == Kind.CLIP || kind == Kind.TEMOIGNAGE
     val tText = kind == Kind.TEMOIGNAGE && tType == "text"
@@ -327,10 +354,20 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
         }
+        if (isMedia && editId == null && !tText) {
+            if (wantsAudio) RecorderBox(ctx) { u -> file = u; if (title.isBlank()) title = "Audio " + fmtDate(System.currentTimeMillis()) }
+            else OutlinedButton({ val u = newCapUri("mp4"); pendingVideo = u; takeVideo.launch(u) }, Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Default.Videocam, null, tint = Gold); Spacer(Modifier.width(8.dp)); Text("Filmer maintenant (caméra)")
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         if (kind == Kind.PHOTO && editId == null) {
             OutlinedButton({ pickPhotos.launch("image/*") }, Modifier.fillMaxWidth().height(56.dp)) {
                 Icon(Icons.Default.AddPhotoAlternate, null, tint = Gold); Spacer(Modifier.width(8.dp))
                 Text(if (photos.isEmpty()) "Choisir des photos (plusieurs possibles)" else "${photos.size} photo(s) choisie(s)")
+            }
+            OutlinedButton({ val u = newCapUri("jpg"); pendingPhoto = u; takePhoto.launch(u) }, Modifier.fillMaxWidth().height(52.dp).padding(top = 8.dp)) {
+                Icon(Icons.Default.PhotoCamera, null, tint = Gold); Spacer(Modifier.width(8.dp)); Text("Prendre une photo maintenant")
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -363,6 +400,18 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             val lbl = when { kind == Kind.PAROLE -> "Contenu (paroles) — séparez les couplets par une ligne vide ; « Fiverenana » en 1re ligne d'un bloc = refrain"; tText -> "Texte du témoignage"; else -> "Légende / description (facultatif)" }
             OutlinedTextField(content, { content = it }, label = { Text(lbl) }, colors = fieldColors, modifier = Modifier.fillMaxWidth().heightIn(min = if (kind == Kind.PAROLE) 300.dp else if (tText) 220.dp else 90.dp))
+        }
+        if (tText) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ pickCover.launch("image/*") }, Modifier.weight(1f).height(52.dp)) {
+                    Icon(Icons.Default.Image, null, tint = Gold); Spacer(Modifier.width(6.dp)); Text("Image (galerie)", maxLines = 1)
+                }
+                OutlinedButton({ val u = newCapUri("jpg"); pendingPhoto = u; takePhoto.launch(u) }, Modifier.weight(1f).height(52.dp)) {
+                    Icon(Icons.Default.PhotoCamera, null, tint = Gold); Spacer(Modifier.width(6.dp)); Text("Prendre photo", maxLines = 1)
+                }
+            }
+            if (cover != null) Text("✓ Image ajoutée : " + Files.displayName(ctx, cover!!), color = GoldL, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         }
         if (isMedia && !tText) {
             Spacer(Modifier.height(12.dp))
@@ -403,4 +452,130 @@ fun Editor(vm: AdminVM, kind: Kind, editId: String?, onClose: () -> Unit) {
         ) { Icon(Icons.Default.CloudUpload, null); Spacer(Modifier.width(8.dp)); Text(if (editId == null) "Envoyer" else "Enregistrer", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
         Spacer(Modifier.height(30.dp))
     }
+}
+
+
+/* ---------------------------------------------------------------- Enregistreur audio direct */
+@Composable
+private fun RecorderBox(ctx: Context, onSaved: (Uri) -> Unit) {
+    var rec by remember { mutableStateOf<MediaRecorder?>(null) }
+    var out by remember { mutableStateOf<File?>(null) }
+    var secs by remember { mutableIntStateOf(0) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    fun start() {
+        try {
+            val f = File(ctx.cacheDir, "rec_" + System.currentTimeMillis() + ".m4a")
+            val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else @Suppress("DEPRECATION") MediaRecorder()
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioEncodingBitRate(96000)
+            r.setAudioSamplingRate(44100)
+            r.setOutputFile(f.absolutePath)
+            r.prepare(); r.start()
+            out = f; secs = 0; rec = r; err = null
+        } catch (e: Exception) { err = "Micro indisponible : " + (e.message ?: "") }
+    }
+    fun stop() {
+        val r = rec
+        try { r?.stop() } catch (_: Exception) {}
+        try { r?.release() } catch (_: Exception) {}
+        rec = null
+        out?.let { if (it.length() > 1000) onSaved(Uri.fromFile(it)) }
+    }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) start() else err = "Permission micro refusée" }
+    LaunchedEffect(rec) { while (rec != null) { delay(1000); secs++ } }
+    DisposableEffect(Unit) { onDispose { try { rec?.release() } catch (_: Exception) {} } }
+
+    Column {
+        if (rec == null) OutlinedButton(
+            {
+                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
+                else perm.launch(Manifest.permission.RECORD_AUDIO)
+            }, Modifier.fillMaxWidth().height(52.dp)
+        ) { Icon(Icons.Default.Mic, null, tint = Gold); Spacer(Modifier.width(8.dp)); Text("Enregistrer maintenant (micro)") }
+        else Button(
+            { stop() }, Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F), contentColor = Color.White)
+        ) { Icon(Icons.Default.Stop, null); Spacer(Modifier.width(8.dp)); Text("Arrêter • %d:%02d".format(secs / 60, secs % 60), fontWeight = FontWeight.Bold) }
+        err?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+    }
+}
+
+
+/* ---------------------------------------------------------------- Inbox (témoignages envoyés par les utilisateurs) */
+private fun LazyListScope.inboxContent(vm: AdminVM) {
+    if (vm.fbUser == null) { item { InboxLogin(vm) }; return }
+    item {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Connecté : " + vm.fbUser, fontSize = 12.sp, color = Color(0xFF8FA0CF), modifier = Modifier.weight(1f))
+            TextButton({ vm.loadInbox() }) { Text("Actualiser", color = Gold) }
+            TextButton({ vm.fbLogout() }) { Text("Quitter", color = Color(0xFFFF8A80)) }
+        }
+    }
+    if (vm.inbox.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Text("Aucun témoignage en attente", color = Color.White.copy(0.6f)) } }
+    items(vm.inbox, key = { it.id }) { InboxCard(vm, it) }
+}
+
+@Composable
+private fun InboxLogin(vm: AdminVM) {
+    var email by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text("Connexion Firebase (compte admin)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Nécessaire pour lire l'inbox et envoyer les mises à jour immédiates aux utilisateurs.", fontSize = 12.sp, color = Color(0xFF8FA0CF), modifier = Modifier.padding(vertical = 6.dp))
+        OutlinedTextField(email, { email = it }, singleLine = true, label = { Text("E-mail") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(pw, { pw = it }, singleLine = true, label = { Text("Mot de passe") }, visualTransformation = PasswordVisualTransformation(), colors = fieldColors, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        msg?.let { Text(it, color = Color(0xFFFF8A80), modifier = Modifier.padding(top = 6.dp)) }
+        Button({ msg = null; vm.fbLogin(email, pw) { msg = it } }, enabled = email.isNotBlank() && pw.isNotBlank() && !vm.busy, colors = gold, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(50.dp)) {
+            Text("Se connecter", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun InboxCard(vm: AdminVM, item: InboxItem) {
+    val ctx = LocalContext.current
+    var approve by remember(item.id) { mutableStateOf(false) }
+    var delete by remember(item.id) { mutableStateOf(false) }
+    var title by remember(item.id) { mutableStateOf(item.title) }
+    val bmp = remember(item.photo) {
+        runCatching { val b = Base64.decode(item.photo, Base64.NO_WRAP); BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull()
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x1FFFFFFF)).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(when (item.type) { "audio" -> Icons.Default.Mic; "video" -> Icons.Default.Videocam; else -> Icons.Default.FormatQuote }, null, tint = Gold)
+            Spacer(Modifier.width(10.dp))
+            Text(item.title, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        }
+        Text(
+            listOf(item.name.ifBlank { "Tsy fantatra" }, fmtDate(item.at), fmtSize(item.size)).filter { it.isNotBlank() }.joinToString(" • "),
+            fontSize = 12.sp, color = Color(0xFF8FA0CF), modifier = Modifier.padding(top = 2.dp)
+        )
+        if (item.text.isNotBlank()) Text(item.text, fontSize = 14.sp, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        bmp?.let { Image(it, null, Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(top = 8.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (item.type != "text") OutlinedButton({
+                vm.previewInbox(item) { uri, mime ->
+                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (_: Exception) {}
+                }
+            }, enabled = !vm.busy) { Text("Aperçu") }
+            Button({ approve = true }, enabled = !vm.busy, colors = gold) { Text("Approuver", fontWeight = FontWeight.Bold) }
+            OutlinedButton({ delete = true }, enabled = !vm.busy) { Text("Rejeter", color = Color(0xFFFF8A80)) }
+        }
+    }
+    if (approve) AlertDialog(
+        onDismissRequest = { approve = false }, title = { Text("Publier ce témoignage ?") },
+        text = { OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Titre publié") }, colors = fieldColors) },
+        confirmButton = { TextButton({ approve = false; vm.approveInbox(item, title) { } }, enabled = title.isNotBlank()) { Text("Publier", color = Gold) } },
+        dismissButton = { TextButton({ approve = false }) { Text("Annuler") } }
+    )
+    if (delete) AlertDialog(
+        onDismissRequest = { delete = false }, title = { Text("Rejeter et supprimer ?") },
+        text = { Text("Le témoignage et ses fichiers seront supprimés de l'inbox.") },
+        confirmButton = { TextButton({ delete = false; vm.rejectInbox(item) }) { Text("Supprimer", color = Color(0xFFFF8A80)) } },
+        dismissButton = { TextButton({ delete = false }) { Text("Annuler") } }
+    )
 }

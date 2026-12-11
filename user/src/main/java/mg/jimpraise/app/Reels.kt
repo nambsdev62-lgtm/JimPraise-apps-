@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -40,7 +41,14 @@ import mg.jimpraise.core.*
 fun ReelsScreen(vm: AppVM, nav: NavHostController, s: S) {
     val list = vm.catalog.temoignages.sortedByDescending { it.date }
     val ctx = LocalContext.current
-    if (list.isEmpty()) { Column { TopTitle(s.testimony); EmptyState(s) }; return }
+    LaunchedEffect(Unit) { vm.refreshIfStale() }
+    if (list.isEmpty()) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            TopTitle(s.testimony); EmptyState(s)
+            Button({ nav.go("submit") }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF1B1400))) { Text(ys(vm.lang).title, fontWeight = FontWeight.Bold) }
+        }
+        return
+    }
     val pager = rememberPagerState { list.size }
     val exo = remember { ExoPlayer.Builder(ctx).build().apply { repeatMode = Player.REPEAT_MODE_ONE } }
     var paused by remember { mutableStateOf(false) }
@@ -70,6 +78,11 @@ fun ReelsScreen(vm: AppVM, nav: NavHostController, s: S) {
             Text(s.testimony, fontSize = 22.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.weight(1f))
             Text("${pager.currentPage + 1}/${list.size}", fontSize = 12.sp, color = Color.White.copy(0.8f))
+            Spacer(Modifier.width(10.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(Gold).clickable { nav.go("submit") }.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { Icon(Icons.Default.Add, null, tint = Color(0xFF1B1400), modifier = Modifier.size(18.dp)); Text(ys(vm.lang).title, color = Color(0xFF1B1400), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
         }
     }
 }
@@ -98,8 +111,9 @@ private fun ReelPage(
     ) {
         when {
             isText -> {
-                ArtBackground(seedOf(m.id), Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Color(0x99050B22)))
+                if (m.cover.isNotBlank()) Cover(m.cover, seedOf(m.id), Modifier.fillMaxSize(), androidx.compose.ui.graphics.RectangleShape)
+                else ArtBackground(seedOf(m.id), Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Color(if (m.cover.isNotBlank()) 0xAA050B22 else 0x99050B22)))
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 80.dp, top = 80.dp, bottom = 170.dp), verticalArrangement = Arrangement.Center) {
                     Icon(Icons.Default.FormatQuote, null, tint = Gold, modifier = Modifier.size(46.dp))
                     Text(

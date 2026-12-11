@@ -18,7 +18,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import mg.jimpraise.core.*
 
 class Store(ctx: Context) {
@@ -35,6 +39,15 @@ class Store(ctx: Context) {
     var lastNotified: Long
         get() = sp.getLong("notified", 0L)
         set(v) { sp.edit().putLong("notified", v).apply() }
+    var bibleTr: Int
+        get() = sp.getInt("bibleTr", 1)
+        set(x) { sp.edit().putInt("bibleTr", x).apply() }
+    var bibleBook: Int
+        get() = sp.getInt("bibleBook", 400)
+        set(x) { sp.edit().putInt("bibleBook", x).apply() }
+    var bibleChap: Int
+        get() = sp.getInt("bibleChap", 1)
+        set(x) { sp.edit().putInt("bibleChap", x).apply() }
     var lastBible: String
         get() = sp.getString("lastBible", "") ?: ""
         set(v) { sp.edit().putString("lastBible", v).apply() }
@@ -126,17 +139,44 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     var lang by mutableStateOf(store.lang)
     var favs by mutableStateOf(store.favs)
     var seen by mutableLongStateOf(store.lastSeen)
+    var foreground = true
+
+    private var pingReg: ListenerRegistration? = null
+    private var lastPing = 0L
+
+    /** Écoute en temps réel le « ping » de l'admin : dès qu'il publie, le catalogue est rechargé immédiatement. */
+    private fun listenPing() {
+        viewModelScope.launch {
+            try {
+                val auth = FirebaseAuth.getInstance()
+                if (auth.currentUser == null) auth.signInAnonymously().await()
+                pingReg = FirebaseFirestore.getInstance().collection("meta").document("catalog").addSnapshotListener { snap, _ ->
+                    val u = snap?.getLong("updated") ?: return@addSnapshotListener
+                    if (lastPing != 0L && u != lastPing) refresh()
+                    lastPing = u
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onCleared() { pingReg?.remove(); super.onCleared() }
 
     init {
         store.cached?.let { try { catalog = Net.decode(it) } catch (_: Exception) {} }
         refresh()
+        listenPing()
     }
 
+    private var lastRefresh = 0L
+    fun refreshIfStale() { if (System.currentTimeMillis() - lastRefresh > 15_000L) refresh() }
+
     fun refresh() {
+        lastRefresh = System.currentTimeMillis()
         viewModelScope.launch {
             loading = true
             try {
                 val c = Net.fetchCatalog(); catalog = c; store.cached = Net.encode(c); error = null
+                Notifier.check(getApplication<Application>(), c, store, foreground)
             } catch (e: Exception) { error = e.message ?: "Erreur réseau" }
             loading = false
         }
@@ -146,13 +186,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun markSeen() { seen = System.currentTimeMillis(); store.lastSeen = seen }
     val hasNews: Boolean get() = catalog.latestDate() > seen
 
-    fun playBible(bookNum: Int, startIdx: Int) {
-        val chs = bible.chapters.filter { it.bookNum == bookNum }
+    fun playBibleChapter(tr: Int, book: Int, ch: Int) {
+        val chs = bible.audioChapters(tr, book)
         if (chs.isEmpty()) return
-        val i = startIdx.coerceIn(0, chs.size - 1)
-        val alt = chs.filter { !bible.has(it) && it.url2.isNotBlank() }.associate { "bible-${it.bookNum}-${it.n}" to it.url2 }
-        audio.play(chs.map { bible.mediaOf(it) }, i, alt)
-        store.lastBible = "$bookNum|${chs[i].n}"
+        val i = chs.indexOfFirst { it.ch == ch }.coerceAtLeast(0)
+        val name = bible.bookName(tr, book)
+        val alt = chs.filter { !bible.has(it) && it.url2.isNotBlank() }.associate { bible.idOf(it) to it.url2 }
+        audio.play(chs.map { bible.mediaOf(it, name) }, i, alt)
     }
 
     fun find(id: String): Item? = catalog.allMedia().firstOrNull { it.m.id == id }

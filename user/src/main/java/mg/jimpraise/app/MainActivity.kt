@@ -52,6 +52,15 @@ fun Root(vm: AppVM = viewModel()) {
         route == "photos" -> "photos"
         else -> ""
     }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) { vm.foreground = true; vm.refreshIfStale() }
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.foreground = false
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     LaunchedEffect(vm.lang) {
         if (vm.lang.isNotBlank()) {
@@ -88,6 +97,7 @@ fun Root(vm: AppVM = viewModel()) {
                     composable("photo/{idx}") { e -> PhotoViewer(vm, nav, s, e.arguments?.getString("idx")?.toIntOrNull() ?: 0) }
                     composable("share") { ShareScreen(vm, nav, s) }
                     composable("baiboly") { BaibolyScreen(vm, nav, s) }
+                    composable("submit") { SubmitScreen(vm, nav, s) }
                     composable("favs") { FeedScreen(vm, nav, s, s.favs, favs = true) }
                     composable("news") { FeedScreen(vm, nav, s, s.news, favs = false) }
                 }

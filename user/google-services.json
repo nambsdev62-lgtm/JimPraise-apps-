@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "1001894237876",
+    "project_id": "jim-praise-a99a1",
+    "storage_bucket": "jim-praise-a99a1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1001894237876:android:1af3673323406e06bd69e1",
+        "android_client_info": {
+          "package_name": "mg.jimpraise.admin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDE7SGF7cMzVbyF12Xu6P2mnvFzAvSeWDY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1001894237876:android:efba5f12466c33d5bd69e1",
+        "android_client_info": {
+          "package_name": "mg.jimpraise.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDE7SGF7cMzVbyF12Xu6P2mnvFzAvSeWDY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

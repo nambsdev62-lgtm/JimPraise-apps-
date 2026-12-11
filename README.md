@@ -45,3 +45,8 @@ GitHub refuse les fichiers > 100 Mo : l'admin bloque au-delà de ~95 Mo (compres
 - Utilisateur : https://github.com/nambsdev62-lgtm/JimPraise-apps-/releases/download/apk/JimPraise.apk
 - Admin : https://github.com/nambsdev62-lgtm/JimPraise-apps-/releases/download/apk/JimPraise-Admin.apk
 (le dépôt JimPraise-apps- doit être public pour que n'importe qui puisse télécharger)
+
+## Firebase (plan Spark gratuit)
+- Projet : jim-praise-a99a1 (un seul google-services.json contient les deux applis).
+- Auth : Anonymous (utilisateurs) + Email/Password (admin). Firestore : collection `inbox` (+ sous-collection `chunks`) et document `meta/catalog` (ping de mise à jour immédiate).
+- Flux : utilisateur → inbox (Firestore) → admin approuve → catalogue GitHub → ping → applis ouvertes se rechargent aussitôt ; notification barre d'état sinon (≈15 min en arrière-plan).

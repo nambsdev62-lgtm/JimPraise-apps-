@@ -4,6 +4,12 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.util.Base64
+import androidx.core.content.FileProvider
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.tasks.await
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +20,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mg.jimpraise.core.*
 import java.io.File
+
+data class InboxItem(
+    val id: String, val title: String, val name: String, val type: String, val text: String,
+    val photo: String, val chunks: Int, val size: Long, val at: Long
+)
 
 const val MAX_BYTES = 1900L * 1024 * 1024
 const val REPO_MAX = 20L * 1024 * 1024
@@ -49,14 +60,28 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
     }
     fun logout() { sp.edit().remove("token").apply(); token = ""; catalog = Catalog() }
 
-    fun refresh() = task { status = "Chargement…"; catalog = gh.loadCatalog().first }
+    fun refresh() = task { noPing = true; status = "Chargement…"; catalog = gh.loadCatalog().first }
+
+    private var noPing = false
+
+    /** Signale aux applis utilisateur ouvertes qu'il y a du nouveau (mise à jour immédiate). Sans effet si l'admin n'est pas connecté à Firebase. */
+    private suspend fun pingUsers() {
+        try {
+            val u = FirebaseAuth.getInstance().currentUser
+            if (u != null && !u.isAnonymous)
+                FirebaseFirestore.getInstance().collection("meta").document("catalog").set(mapOf("updated" to System.currentTimeMillis())).await()
+        } catch (_: Exception) {}
+    }
 
     private fun task(onDone: () -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch {
             busy = true; progress = -1f; err = null
             var ok = false
+            noPing = false
+            val before = catalog.updated
             try { block(); ok = true } catch (e: Exception) { err = (if (status.isNotBlank()) "[$status] " else "") + (e.message ?: "Erreur") }
             busy = false; status = ""; progress = -1f
+            if (ok && !noPing && catalog.updated != before) pingUsers()
             if (ok) onDone()
         }
     }
@@ -69,7 +94,12 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
     fun addMedia(
         kind: Kind, title: String, album: String, artist: String, file: Uri?, cover: Uri?, featured: Boolean,
         mtype: String, text: String, onDone: () -> Unit
-    ) = task(onDone) {
+    ) = task(onDone) { doAddMedia(kind, title, album, artist, file, cover, featured, mtype, text) }
+
+    private suspend fun doAddMedia(
+        kind: Kind, title: String, album: String, artist: String, file: Uri?, cover: Uri?, featured: Boolean,
+        mtype: String, text: String
+    ) {
         val g = gh; val id = newId()
         var src: File? = null; var path = ""; var coverFile: File? = null
         if (file != null) {
@@ -206,5 +236,84 @@ class AdminVM(app: Application) : AndroidViewModel(app) {
                 paroles = c.paroles.map { if (it.album == id) it.copy(album = "") else it }
             )
         }
+    }
+
+    /* ---------------------------------------------------------------- Inbox Firebase */
+    var fbUser by mutableStateOf(FirebaseAuth.getInstance().currentUser?.takeIf { !it.isAnonymous }?.email)
+    var inbox by mutableStateOf<List<InboxItem>>(emptyList())
+    var inboxLoaded by mutableStateOf(false)
+
+    fun fbLogin(email: String, pw: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            busy = true
+            try {
+                FirebaseAuth.getInstance().signInWithEmailAndPassword(email.trim(), pw).await()
+                fbUser = FirebaseAuth.getInstance().currentUser?.email
+                inbox = fetchInbox(); inboxLoaded = true
+                onDone(null)
+            } catch (e: Exception) { onDone(e.message ?: "Erreur") }
+            busy = false
+        }
+    }
+    fun fbLogout() { FirebaseAuth.getInstance().signOut(); fbUser = null; inbox = emptyList(); inboxLoaded = false }
+
+    private suspend fun fetchInbox(): List<InboxItem> {
+        val snap = FirebaseFirestore.getInstance().collection("inbox").orderBy("createdAt", Query.Direction.DESCENDING).get().await()
+        return snap.documents.map { d ->
+            InboxItem(
+                d.id, d.getString("title") ?: "", d.getString("name") ?: "", d.getString("type") ?: "text", d.getString("text") ?: "",
+                d.getString("photo") ?: "", (d.getLong("chunks") ?: 0L).toInt(), d.getLong("size") ?: 0L,
+                d.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+            )
+        }
+    }
+    fun loadInbox() = task { noPing = true; status = "Chargement de l'inbox…"; inbox = fetchInbox(); inboxLoaded = true }
+
+    private suspend fun assemble(item: InboxItem): Pair<File?, File?> {
+        var media: File? = null
+        if (item.type != "text" && item.chunks > 0) {
+            val snap = FirebaseFirestore.getInstance().collection("inbox").document(item.id).collection("chunks").get().await()
+            val parts = snap.documents.sortedBy { it.getLong("i") ?: 0L }.map { it.getString("d") ?: "" }
+            val f = File(ctx.cacheDir, "inbox_" + item.id + (if (item.type == "audio") ".m4a" else ".mp4"))
+            withContext(Dispatchers.IO) { f.outputStream().use { o -> parts.forEach { o.write(Base64.decode(it, Base64.NO_WRAP)) } } }
+            media = f
+        }
+        var photo: File? = null
+        if (item.photo.isNotBlank()) {
+            val pf = File(ctx.cacheDir, "inbox_" + item.id + ".jpg")
+            withContext(Dispatchers.IO) { pf.writeBytes(Base64.decode(item.photo, Base64.NO_WRAP)) }
+            photo = pf
+        }
+        return media to photo
+    }
+
+    private suspend fun deleteInboxDoc(id: String) {
+        val doc = FirebaseFirestore.getInstance().collection("inbox").document(id)
+        val chunks = doc.collection("chunks").get().await()
+        for (d in chunks.documents) d.reference.delete().await()
+        doc.delete().await()
+    }
+
+    fun previewInbox(item: InboxItem, onReady: (Uri, String) -> Unit) = task {
+        status = "Préparation de l'aperçu…"
+        val (m, _) = assemble(item)
+        if (m != null) onReady(FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", m), if (item.type == "audio") "audio/*" else "video/*")
+    }
+
+    /** Publie le témoignage dans le catalogue GitHub puis supprime l'élément de la boîte. */
+    fun approveInbox(item: InboxItem, title: String, onDone: () -> Unit) = task(onDone) {
+        status = "Récupération du média…"
+        val (m, p) = assemble(item)
+        doAddMedia(Kind.TEMOIGNAGE, title, "", item.name, m?.let { Uri.fromFile(it) }, p?.let { Uri.fromFile(it) }, false, item.type, item.text)
+        status = "Nettoyage de l'inbox…"
+        deleteInboxDoc(item.id)
+        inbox = inbox.filter { it.id != item.id }
+        m?.delete(); p?.delete()
+    }
+
+    fun rejectInbox(item: InboxItem) = task {
+        status = "Suppression…"
+        deleteInboxDoc(item.id)
+        inbox = inbox.filter { it.id != item.id }
     }
 }

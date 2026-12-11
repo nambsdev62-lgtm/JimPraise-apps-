@@ -53,6 +53,7 @@ fun HomeScreen(vm: AppVM, nav: NavHostController, s: S) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Logo(34.sp)
                     Spacer(Modifier.weight(1f))
+                    IconButton({ vm.refresh() }) { if (vm.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Gold) else Icon(Icons.Default.Refresh, null) }
                     IconButton({ nav.go("lang") }) { Icon(Icons.Default.Language, null) }
                     IconButton({ nav.go("favs") }) { Icon(Icons.Default.FavoriteBorder, null) }
                     IconButton({ vm.markSeen(); nav.go("news") }) {
